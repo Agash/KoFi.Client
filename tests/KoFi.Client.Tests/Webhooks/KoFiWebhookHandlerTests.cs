@@ -21,23 +21,22 @@ public sealed class KoFiWebhookHandlerTests
         string token = Token,
         bool isSubscriptionPayment = false,
         bool isFirstSubscriptionPayment = false
-    ) =>
-        $$"""
-            {
-              "verification_token": "{{token}}",
-              "message_id": "msg-1",
-              "timestamp": "2026-01-01T12:00:00Z",
-              "type": "{{type}}",
-              "is_public": true,
-              "from_name": "Jane",
-              "message": "Thanks!",
-              "amount": "{{amount}}",
-              "currency": "USD",
-              "kofi_transaction_id": "txn-1",
-              "is_subscription_payment": {{(isSubscriptionPayment ? "true" : "false")}},
-              "is_first_subscription_payment": {{(isFirstSubscriptionPayment ? "true" : "false")}}
-            }
-            """;
+    ) => $$"""
+        {
+          "verification_token": "{{token}}",
+          "message_id": "msg-1",
+          "timestamp": "2026-01-01T12:00:00Z",
+          "type": "{{type}}",
+          "is_public": true,
+          "from_name": "Jane",
+          "message": "Thanks!",
+          "amount": "{{amount}}",
+          "currency": "USD",
+          "kofi_transaction_id": "txn-1",
+          "is_subscription_payment": {{(isSubscriptionPayment ? "true" : "false")}},
+          "is_first_subscription_payment": {{(isFirstSubscriptionPayment ? "true" : "false")}}
+        }
+        """;
 
     private static WebhookRequest Request(
         string? json = null,
