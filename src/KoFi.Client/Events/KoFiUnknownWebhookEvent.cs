@@ -1,4 +1,6 @@
-﻿using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using KoFi.Client.Models;
 
 namespace KoFi.Client.Events;
 
@@ -11,6 +13,16 @@ namespace KoFi.Client.Events;
 /// </remarks>
 public sealed record KoFiUnknownWebhookEvent : KoFiWebhookEvent
 {
+    /// <summary>Initializes a new instance of the <see cref="KoFiUnknownWebhookEvent"/> class.</summary>
+    public KoFiUnknownWebhookEvent() { }
+
+    [SetsRequiredMembers]
+    internal KoFiUnknownWebhookEvent(KoFiPayload payload, decimal amount, JsonElement rawPayload)
+        : base(payload, amount)
+    {
+        RawPayload = rawPayload;
+    }
+
     /// <summary>
     /// Gets the raw payload as received from Ko-fi.
     /// </summary>

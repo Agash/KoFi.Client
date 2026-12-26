@@ -8,7 +8,11 @@ namespace KoFi.Client.Json;
 /// Source-generated JSON metadata for the parsed webhook events, so a consumer can store and restore them
 /// (an event journal, a queue) without reflection-based serialization, under trimming and Native AOT.
 /// </summary>
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSourceGenerationOptions(
+    JsonSerializerDefaults.Web,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true
+)]
 [JsonSerializable(typeof(KoFiDonationEvent))]
 [JsonSerializable(typeof(KoFiSubscriptionStartedEvent))]
 [JsonSerializable(typeof(KoFiSubscriptionRenewedEvent))]

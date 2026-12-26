@@ -2,34 +2,15 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <PackageId>KoFi.Client</PackageId>
     <Title>KoFi.Client</Title>
-    <Authors>Agash</Authors>
-    <Company>Agash</Company>
     <Description>Typed, transport-neutral .NET client library for Ko-fi webhook processing.</Description>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/Agash/KoFi.Client</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
-    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <MinVerTagPrefix>v</MinVerTagPrefix>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference
-      Include="$(WebhookAbstractionsProject)"
-      Condition="'$(UseLocalWebhookAbstractions)' == 'true'"
-    />
-    <PackageReference
-      Include="Agash.Webhook.Abstractions"
-      Condition="'$(UseLocalWebhookAbstractions)' != 'true'"
-    />
-    <PackageReference Include="MinVer" PrivateAssets="all" />
+    <PackageReference Include="Agash.Webhook.Abstractions" />
     <PackageReference Include="DotNet.ReproducibleBuilds" PrivateAssets="all" />
+    <PackageReference Include="MinVer" PrivateAssets="all" />
   </ItemGroup>
 </Project>

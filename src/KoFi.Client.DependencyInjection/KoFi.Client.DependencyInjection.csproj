@@ -2,19 +2,14 @@
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>KoFi.Client.DependencyInjection</PackageId>
     <Title>KoFi.Client.DependencyInjection</Title>
     <Description>Dependency injection helpers for KoFi.Client.</Description>
-    <MinVerTagPrefix>v</MinVerTagPrefix>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\KoFi.Client\KoFi.Client.csproj" />
+    <ProjectReference Include="../KoFi.Client/KoFi.Client.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MinVer" PrivateAssets="all" />
     <PackageReference Include="DotNet.ReproducibleBuilds" PrivateAssets="all" />
+    <PackageReference Include="MinVer" PrivateAssets="all" />
   </ItemGroup>
 </Project>

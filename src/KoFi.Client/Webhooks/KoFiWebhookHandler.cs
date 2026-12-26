@@ -1,10 +1,10 @@
-﻿using System.Globalization;
+using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Web;
 using Agash.Webhook.Abstractions;
-using KoFi.Client.Abstractions;
 using KoFi.Client.Events;
-using KoFi.Client.Internal;
 using KoFi.Client.Json;
 using KoFi.Client.Models;
 using KoFi.Client.Options;
@@ -12,175 +12,66 @@ using KoFi.Client.Options;
 namespace KoFi.Client.Webhooks;
 
 /// <summary>
-/// Provides the default transport-neutral implementation for processing Ko-fi webhook requests.
+/// Reads Ko-fi's webhook deliveries: a form with one field, <c>data</c>, holding JSON that carries the account's
+/// verification token. The handler keeps no state, so one instance serves every account.
 /// </summary>
-/// <remarks>
-/// This handler is intentionally stateless. All per-request configuration, including the
-/// expected verification token, is supplied by the caller through
-/// <see cref="KoFiWebhookOptions"/>.
-/// </remarks>
-public sealed class KoFiWebhookHandler : IKoFiWebhookHandler
+public sealed class KoFiWebhookHandler : WebhookHandler<KoFiWebhookEvent, KoFiWebhookOptions>
 {
-    private const string FormUrlEncodedContentType = "application/x-www-form-urlencoded";
-    private const string DataFieldName = "data";
+    /// <inheritdoc/>
+    protected override string MediaType => "application/x-www-form-urlencoded";
 
-    /// <inheritdoc />
-    public Task<WebhookHandleResult<KoFiWebhookEvent>> HandleAsync(
+    /// <inheritdoc/>
+    protected override Task<WebhookHandleResult<KoFiWebhookEvent>> HandleDeliveryAsync(
         WebhookRequest request,
         KoFiWebhookOptions options,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentException.ThrowIfNullOrEmpty(options.VerificationToken);
+        return Task.FromResult(Read(request, options.VerificationToken));
+    }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (!string.Equals(request.Method, "POST", StringComparison.OrdinalIgnoreCase))
+    private static WebhookHandleResult<KoFiWebhookEvent> Read(
+        WebhookRequest request,
+        string verificationToken
+    )
+    {
+        string? json = HttpUtility.ParseQueryString(Encoding.UTF8.GetString(request.Body.Span))[
+            "data"
+        ];
+        if (string.IsNullOrWhiteSpace(json))
         {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(405),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason = "Unsupported HTTP method. Ko-fi webhooks must use POST.",
-                }
-            );
-        }
-
-        if (!request.HasContentType(FormUrlEncodedContentType))
-        {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason =
-                        "Unsupported content type. Expected application/x-www-form-urlencoded.",
-                }
-            );
-        }
-
-        string formBody;
-        try
-        {
-            formBody = Encoding.UTF8.GetString(request.Body);
-        }
-        catch (Exception ex)
-        {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason = $"Unable to decode request body as UTF-8: {ex.Message}",
-                }
-            );
-        }
-
-        Dictionary<string, string> formValues;
-        try
-        {
-            formValues = ParseFormUrlEncoded(formBody);
-        }
-        catch (Exception ex)
-        {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason = $"Malformed form body: {ex.Message}",
-                }
-            );
-        }
-
-        if (
-            !formValues.TryGetValue(DataFieldName, out string? rawJson)
-            || string.IsNullOrWhiteSpace(rawJson)
-        )
-        {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason = "The form body did not contain a non-empty 'data' field.",
-                }
-            );
+            return Rejected(HttpStatusCode.BadRequest, "The form has no 'data' field.");
         }
 
         KoFiPayload? payload;
-        JsonDocument? rawJsonDocument;
         try
         {
             payload = JsonSerializer.Deserialize(
-                rawJson,
+                json,
                 KoFiJsonSerializerContext.Default.KoFiPayload
             );
-            rawJsonDocument = JsonDocument.Parse(rawJson);
         }
         catch (JsonException ex)
         {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason =
-                        $"The 'data' field did not contain valid Ko-fi JSON: {ex.Message}",
-                }
+            return Rejected(
+                HttpStatusCode.BadRequest,
+                $"The 'data' field is not a Ko-fi payload: {ex.Message}"
             );
         }
 
-        if (payload is null)
+        if (!WebhookSignature.IsToken(verificationToken, payload?.VerificationToken))
         {
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason = "The Ko-fi payload could not be deserialized.",
-                }
+            return Rejected(
+                HttpStatusCode.Unauthorized,
+                "The verification token is not this account's."
             );
         }
 
         if (
-            !ConstantTimeStringComparer.Equals(payload.VerificationToken, options.VerificationToken)
-        )
-        {
-            rawJsonDocument?.Dispose();
-
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(401),
-                    IsAuthenticated = false,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason =
-                        "The Ko-fi verification token did not match the expected value.",
-                }
-            );
-        }
-
-        if (
-            !decimal.TryParse(
+            payload is null
+            || !decimal.TryParse(
                 payload.Amount,
                 NumberStyles.Number,
                 CultureInfo.InvariantCulture,
@@ -188,278 +79,37 @@ public sealed class KoFiWebhookHandler : IKoFiWebhookHandler
             )
         )
         {
-            rawJsonDocument?.Dispose();
-
-            return Task.FromResult(
-                new WebhookHandleResult<KoFiWebhookEvent>
-                {
-                    Response = WebhookResponse.Empty(400),
-                    IsAuthenticated = true,
-                    IsKnownEvent = false,
-                    Event = null,
-                    FailureReason =
-                        $"The Ko-fi amount value '{payload.Amount}' could not be parsed as a decimal.",
-                }
+            return WebhookHandleResult.Unread<KoFiWebhookEvent>(
+                $"The amount '{payload?.Amount}' is not a number."
             );
         }
 
-        KoFiWebhookEvent normalizedEvent = MapEvent(
-            payload,
-            amount,
-            rawJsonDocument?.RootElement.Clone()
-        );
-        bool isKnownEvent = normalizedEvent is not KoFiUnknownWebhookEvent;
-
-        rawJsonDocument?.Dispose();
-
-        return Task.FromResult(
-            new WebhookHandleResult<KoFiWebhookEvent>
-            {
-                Response = WebhookResponse.Empty(200),
-                IsAuthenticated = true,
-                IsKnownEvent = isKnownEvent,
-                Event = normalizedEvent,
-                FailureReason = null,
-            }
+        KoFiWebhookEvent webhookEvent = EventOf(payload, amount, json);
+        return WebhookHandleResult.Accepted(
+            webhookEvent,
+            isKnownEvent: webhookEvent is not KoFiUnknownWebhookEvent
         );
     }
 
-    private static Dictionary<string, string> ParseFormUrlEncoded(string formBody)
-    {
-        Dictionary<string, string> result = new(StringComparer.Ordinal);
+    private static WebhookHandleResult<KoFiWebhookEvent> Rejected(
+        HttpStatusCode status,
+        string reason
+    ) => WebhookHandleResult.Rejected<KoFiWebhookEvent>((int)status, reason);
 
-        if (string.IsNullOrEmpty(formBody))
+    private static KoFiWebhookEvent EventOf(KoFiPayload payload, decimal amount, string json) =>
+        payload.Type switch
         {
-            return result;
-        }
-
-        ReadOnlySpan<char> span = formBody.AsSpan();
-
-        while (!span.IsEmpty)
-        {
-            int ampersandIndex = span.IndexOf('&');
-            ReadOnlySpan<char> pair;
-
-            if (ampersandIndex < 0)
-            {
-                pair = span;
-                span = default;
-            }
-            else
-            {
-                pair = span[..ampersandIndex];
-                span = span[(ampersandIndex + 1)..];
-            }
-
-            if (pair.IsEmpty)
-            {
-                continue;
-            }
-
-            int equalsIndex = pair.IndexOf('=');
-            string encodedKey;
-            string encodedValue;
-
-            if (equalsIndex < 0)
-            {
-                encodedKey = pair.ToString();
-                encodedValue = string.Empty;
-            }
-            else
-            {
-                encodedKey = pair[..equalsIndex].ToString();
-                encodedValue = pair[(equalsIndex + 1)..].ToString();
-            }
-
-            string key = UrlDecodeFormComponent(encodedKey);
-            string value = UrlDecodeFormComponent(encodedValue);
-
-            result[key] = value;
-        }
-
-        return result;
-    }
-
-    private static string UrlDecodeFormComponent(string value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-
-        string plusNormalized = value.Replace('+', ' ');
-        return Uri.UnescapeDataString(plusNormalized);
-    }
-
-    private static KoFiWebhookEvent MapEvent(
-        KoFiPayload payload,
-        decimal amount,
-        JsonElement? rawPayload
-    )
-    {
-        return payload.Type switch
-        {
-            "Donation" => CreateDonationEvent(payload, amount),
+            "Donation" => new KoFiDonationEvent(payload, amount),
             "Subscription"
-                when payload.IsSubscriptionPayment && payload.IsFirstSubscriptionPayment =>
-                CreateSubscriptionStartedEvent(payload, amount),
-            "Subscription" when payload.IsSubscriptionPayment => CreateSubscriptionRenewedEvent(
+                when payload is { IsSubscriptionPayment: true, IsFirstSubscriptionPayment: true } =>
+                new KoFiSubscriptionStartedEvent(payload, amount),
+            "Subscription" when payload.IsSubscriptionPayment => new KoFiSubscriptionRenewedEvent(
                 payload,
                 amount
             ),
-            "Shop Order" => CreateShopOrderEvent(payload, amount),
-            "Commission" => CreateCommissionEvent(payload, amount),
-            "Referral" => CreateReferralEvent(payload, amount),
-            _ => CreateUnknownEvent(payload, amount, rawPayload ?? default),
+            "Shop Order" => new KoFiShopOrderEvent(payload, amount),
+            "Commission" => new KoFiCommissionEvent(payload, amount),
+            "Referral" => new KoFiReferralEvent(payload, amount),
+            _ => new KoFiUnknownWebhookEvent(payload, amount, JsonElement.Parse(json)),
         };
-    }
-
-    private static KoFiDonationEvent CreateDonationEvent(KoFiPayload payload, decimal amount)
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            TierName = payload.TierName,
-        };
-    }
-
-    private static KoFiSubscriptionStartedEvent CreateSubscriptionStartedEvent(
-        KoFiPayload payload,
-        decimal amount
-    )
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            TierName = payload.TierName,
-        };
-    }
-
-    private static KoFiSubscriptionRenewedEvent CreateSubscriptionRenewedEvent(
-        KoFiPayload payload,
-        decimal amount
-    )
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            TierName = payload.TierName,
-        };
-    }
-
-    private static KoFiReferralEvent CreateReferralEvent(KoFiPayload payload, decimal amount)
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            TierName = payload.TierName,
-        };
-    }
-
-    private static KoFiShopOrderEvent CreateShopOrderEvent(KoFiPayload payload, decimal amount)
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            ShopItems = payload.ShopItems,
-            Shipping = payload.Shipping,
-        };
-    }
-
-    private static KoFiCommissionEvent CreateCommissionEvent(KoFiPayload payload, decimal amount)
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            ShopItems = payload.ShopItems,
-            Shipping = payload.Shipping,
-        };
-    }
-
-    private static KoFiUnknownWebhookEvent CreateUnknownEvent(
-        KoFiPayload payload,
-        decimal amount,
-        JsonElement rawPayload
-    )
-    {
-        return new()
-        {
-            RawType = payload.Type,
-            MessageId = payload.MessageId,
-            Timestamp = payload.Timestamp,
-            IsPublic = payload.IsPublic,
-            FromName = payload.FromName,
-            Message = payload.Message,
-            Amount = amount,
-            Currency = payload.Currency,
-            KofiTransactionId = payload.KofiTransactionId,
-            Email = payload.Email,
-            DiscordUsername = payload.DiscordUsername,
-            DiscordUserId = payload.DiscordUserId,
-            RawPayload = rawPayload,
-        };
-    }
 }

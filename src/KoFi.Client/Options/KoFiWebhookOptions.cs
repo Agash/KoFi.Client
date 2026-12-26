@@ -1,4 +1,4 @@
-﻿namespace KoFi.Client.Options;
+namespace KoFi.Client.Options;
 
 /// <summary>
 /// Represents the options required to validate and process a Ko-fi webhook request.
@@ -6,7 +6,7 @@
 public sealed class KoFiWebhookOptions
 {
     /// <summary>
-    /// Gets or sets the Ko-fi verification token configured for the webhook endpoint.
+    /// Gets the Ko-fi verification token configured for the webhook endpoint.
     /// </summary>
     /// <remarks>
     /// Ko-fi includes the verification token inside the posted payload rather than using

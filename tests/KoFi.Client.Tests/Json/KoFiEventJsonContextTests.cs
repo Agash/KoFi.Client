@@ -44,7 +44,8 @@ public sealed class KoFiEventJsonContextTests
         Assert.IsNotNull(read);
         Assert.AreEqual(12.50m, read.Amount);
         Assert.AreEqual("EUR", read.Currency);
-        Assert.AreEqual("abc", read.ShopItems?[0].DirectLinkCode);
-        Assert.AreEqual(2, read.ShopItems?[0].Quantity);
+        KoFiShopItem item = Assert.ContainsSingle(read.ShopItems ?? []);
+        Assert.AreEqual("abc", item.DirectLinkCode);
+        Assert.AreEqual(2, item.Quantity);
     }
 }

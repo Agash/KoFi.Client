@@ -9,7 +9,7 @@ namespace KoFi.Client.Models;
 /// The Ko-fi webhook request body is <c>application/x-www-form-urlencoded</c> and contains
 /// one form field named <c>data</c>, whose value is a JSON-encoded payload object.
 /// </remarks>
-public sealed record KoFiPayload
+internal sealed record KoFiPayload
 {
     /// <summary>
     /// Gets the verification token included by Ko-fi in the payload.
@@ -130,6 +130,6 @@ public sealed record KoFiPayload
     /// <summary>
     /// Gets the Discord user identifier associated with the event, if present.
     /// </summary>
-    [JsonPropertyName("discord_user_id")]
+    [JsonPropertyName("discord_userid")]
     public string? DiscordUserId { get; init; }
 }

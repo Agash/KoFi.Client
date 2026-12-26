@@ -10,7 +10,11 @@ namespace KoFi.Client.Json;
 /// This context enables trimming- and AOT-friendly JSON processing without relying on
 /// runtime reflection-based serialization metadata generation.
 /// </remarks>
+// A repeated key fails: another reader of the same payload could take the other value.
 [JsonSourceGenerationOptions(
+    AllowDuplicateProperties = false,
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.Unspecified,
     DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     WriteIndented = false

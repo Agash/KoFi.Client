@@ -1,4 +1,6 @@
-﻿using KoFi.Client.Abstractions;
+using Agash.Webhook.Abstractions;
+using KoFi.Client.Events;
+using KoFi.Client.Options;
 using KoFi.Client.Webhooks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,7 +21,10 @@ public static class KoFiClientServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddSingleton<IKoFiWebhookHandler, KoFiWebhookHandler>();
+        services.TryAddSingleton<
+            IWebhookHandler<KoFiWebhookEvent, KoFiWebhookOptions>,
+            KoFiWebhookHandler
+        >();
         return services;
     }
 }
