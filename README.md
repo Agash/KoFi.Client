@@ -1,80 +1,75 @@
 # KoFi.Client
 
-Modern .NET packages for transport-neutral Ko-fi webhook handling and ASP.NET Core integration.
+[![NuGet](https://img.shields.io/nuget/v/KoFi.Client.svg?include_prereleases)](https://www.nuget.org/packages/KoFi.Client/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## Packages
+Receives [Ko-fi webhooks](https://ko-fi.com/manage/webhooks) in .NET: checks the verification token and turns each
+delivery into a typed event. Webhooks are all Ko-fi offers; it has no API to call.
 
-- `KoFi.Client`
-- `KoFi.Client.AspNetCore`
-- `KoFi.Client.DependencyInjection`
+| Package | Holds |
+| --- | --- |
+| `KoFi.Client` | The webhook handler and the events. No web framework. |
+| `KoFi.Client.AspNetCore` | `MapKoFiWebhook` for ASP.NET Core. |
+| `KoFi.Client.DependencyInjection` | `AddKoFiClient` for the service collection. |
 
-## What this repo provides
+All run on .NET 11 and .NET 10 and are ready for Native AOT.
 
-- transport-neutral Ko-fi webhook parsing and normalization
-- ASP.NET Core endpoint mapping helpers
-- dependency-injection registration helpers
-- an interactive Spectre.Console sample that can expose a local endpoint through Azure Dev Tunnels
-
-## Install
-
-```bash
-dotnet add package KoFi.Client
-dotnet add package KoFi.Client.AspNetCore
-```
-
-Add the DI helpers when you want registration extensions:
-
-```bash
-dotnet add package KoFi.Client.DependencyInjection
-```
-
-## Quick start
-
-```csharp
-using KoFi.Client.Webhooks;
-
-KoFiWebhookHandler handler = new();
-WebhookHandleResult result = await handler.HandleAsync(request, cancellationToken);
-
-if (result.IsAccepted)
-{
-    Console.WriteLine("Ko-fi webhook accepted.");
-}
-```
-
-## ASP.NET Core webhook example
+## Receive in ASP.NET Core
 
 ```csharp
 using KoFi.Client.AspNetCore;
+using KoFi.Client.DependencyInjection;
+using KoFi.Client.Events;
+using KoFi.Client.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddKoFiClient();
 var app = builder.Build();
 
-app.MapKoFiWebhook(
-    "/webhooks/kofi",
-    static (_, _) => Task.FromResult(new KoFiWebhookOptions()),
-    static (evt, _, _) =>
+KoFiWebhookOptions options = new() { VerificationToken = builder.Configuration["KoFi:VerificationToken"]! };
+app.MapKoFiWebhook("/webhooks/kofi", options, (received, context, ct) =>
+{
+    if (received is KoFiSupporterEvent supporter)
     {
-        Console.WriteLine(evt.Type);
-        return Task.CompletedTask;
-    });
+        Console.WriteLine($"{supporter.FromName}: {supporter.Amount} {supporter.Currency}");
+    }
+
+    return Task.CompletedTask;
+});
 
 await app.RunAsync();
 ```
 
-## Sample
+The verification token is on Ko-fi's webhook page under Advanced. When one address serves several creators, pass
+`WebhookEndpointOptions<KoFiWebhookEvent, KoFiWebhookOptions>` instead and resolve the options for each request.
 
-Run the interactive sample to host a local Ko-fi webhook endpoint and optionally expose it publicly through Azure Dev Tunnels:
+## Events
 
-```bash
-dotnet run --project samples/KoFi.Client.Sample
+| Ko-fi's type | Event |
+| --- | --- |
+| Donation | `KoFiDonationEvent` |
+| Subscription, first payment | `KoFiSubscriptionStartedEvent` |
+| Subscription, later payments | `KoFiSubscriptionRenewedEvent` |
+| Shop Order | `KoFiShopOrderEvent` |
+| Commission | `KoFiCommissionEvent` |
+| Referral | `KoFiReferralEvent` |
+| anything else | `KoFiUnknownWebhookEvent` with the payload |
+
+`IsPublic` is false when the supporter wants the message kept private: do not show it then.
+
+## Receive anywhere else
+
+```csharp
+WebhookHandleResult<KoFiWebhookEvent> result = await new KoFiWebhookHandler().HandleAsync(request, options, ct);
 ```
 
-See [samples/KoFi.Client.Sample/README.md](/C:/repos/StreamWeaver/external/KoFi.Client/samples/KoFi.Client.Sample/README.md) for the walkthrough.
+`request` is a `WebhookRequest` with the method, content type and body your host received. Answer with
+`result.Response`; `result.FailureReason` says for your log why a delivery was refused.
 
 ## Development
 
 ```bash
-dotnet test KoFi.Client.slnx
+dotnet test --solution KoFi.Client.slnx
 ```
 
+[The sample](samples/KoFi.Client.Sample) prints every webhook.
